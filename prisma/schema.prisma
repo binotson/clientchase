@@ -1,0 +1,200 @@
+// ClientChase database schema (SQLite via Prisma).
+// Money is stored as BigInt minor units (kobo / cents). Never floats.
+// Date-only business dates (issue/due/expiry) are stored as "YYYY-MM-DD" strings
+// so that comparisons against "today in the user's time zone" are exact.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String   @id @default(cuid())
+  firebaseUid String   @unique
+  email       String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  settings  UserSettings?
+  clients   Client[]
+  proposals Proposal[]
+  invoices  Invoice[]
+  payments  Payment[]
+  followUps FollowUp[]
+  templates MessageTemplate[]
+  activity  ActivityLog[]
+}
+
+model UserSettings {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName            String   @default("")
+  businessName        String   @default("")
+  businessAddress     String   @default("")
+  phone               String   @default("")
+  country             String   @default("")
+  currency            String   @default("USD")
+  timeZone            String   @default("UTC")
+  dateFormat          String   @default("MMM d, yyyy")
+  theme               String   @default("system")
+  paymentInstructions String   @default("")
+  invoicePrefix       String   @default("INV-")
+  nextInvoiceNumber   Int      @default(1)
+  logo                Bytes?
+  logoMimeType        String?
+  onboardedAt         DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model Client {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  company   String   @default("")
+  email     String   @default("")
+  phone     String   @default("")
+  country   String   @default("")
+  address   String   @default("")
+  notes     String   @default("")
+  status    String   @default("LEAD") // LEAD | ACTIVE | INACTIVE | ARCHIVED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  proposals Proposal[]
+  invoices  Invoice[]
+  followUps FollowUp[]
+
+  @@index([userId, status])
+  @@index([userId, name])
+  @@index([userId, createdAt])
+}
+
+model Proposal {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId     String
+  client       Client   @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  title        String
+  description  String   @default("")
+  amountMinor  BigInt
+  currency     String
+  status       String   @default("DRAFT") // DRAFT | SENT | VIEWED | ACCEPTED | REJECTED | EXPIRED
+  expiresOn    String? // YYYY-MM-DD
+  followUpOn   String? // YYYY-MM-DD
+  notes        String   @default("")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  followUps FollowUp[]
+
+  @@index([userId, status])
+  @@index([userId, clientId])
+  @@index([userId, createdAt])
+}
+
+model Invoice {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId        String
+  client          Client   @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  number          String
+  title           String
+  description     String   @default("")
+  amountMinor     BigInt
+  amountPaidMinor BigInt   @default(0)
+  balanceMinor    BigInt
+  currency        String
+  status          String   @default("DRAFT") // stored lifecycle: DRAFT | SENT | CANCELLED (paid/partial/overdue are derived)
+  issueDate       String // YYYY-MM-DD
+  dueDate         String // YYYY-MM-DD
+  paidDate        String? // YYYY-MM-DD, set when balance reaches zero
+  notes           String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  payments  Payment[]
+  followUps FollowUp[]
+
+  @@unique([userId, number])
+  @@index([userId, status])
+  @@index([userId, dueDate])
+  @@index([userId, clientId])
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amountMinor BigInt
+  currency    String
+  paidOn      String // YYYY-MM-DD
+  method      String   @default("BANK_TRANSFER")
+  reference   String   @default("")
+  notes       String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@index([userId, paidOn])
+  @@index([invoiceId])
+}
+
+model FollowUp {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId    String?
+  client      Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  proposalId  String?
+  proposal    Proposal? @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  invoiceId   String?
+  invoice     Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  category    String    @default("GENERAL") // PROPOSAL | INVOICE | CLIENT | GENERAL
+  title       String
+  description String    @default("")
+  dueAt       DateTime // UTC instant
+  priority    String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  status      String    @default("PENDING") // PENDING | COMPLETED | SNOOZED
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId, status, dueAt])
+  @@index([userId, clientId])
+}
+
+model MessageTemplate {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key       String // stable key of the default template, e.g. "invoice_due"
+  name      String
+  subject   String   @default("")
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, key])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entityType String // CLIENT | PROPOSAL | INVOICE | PAYMENT | FOLLOWUP
+  entityId   String
+  action     String // CREATED | UPDATED | DELETED | STATUS_CHANGED | PAYMENT_RECORDED | COMPLETED
+  summary    String
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+}

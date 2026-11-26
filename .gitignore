@@ -1,0 +1,21 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.local
+.env.*.local
+.env.test
+# SQLite databases & backups (persistent data lives outside git)
+prisma/*.db
+prisma/*.db-journal
+data/
+backups/
+firebase-debug.log
+ui-debug.log
+.next-e2e/
