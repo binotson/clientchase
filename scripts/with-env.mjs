@@ -22,5 +22,8 @@ for (const raw of readFileSync(envFile, "utf8").split(/\r?\n/)) {
   if (process.env[key] === undefined) process.env[key] = value;
 }
 
+// The e2e test database is supplied separately so it can never default to the main database.
+if (process.env.E2E_DATABASE_URL) process.env.DATABASE_URL = process.env.E2E_DATABASE_URL;
+
 const child = spawn(cmd.join(" "), { stdio: "inherit", shell: true, env: process.env });
 child.on("exit", (code) => process.exit(code ?? 1));

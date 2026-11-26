@@ -1,4 +1,4 @@
-// ClientChase database schema (SQLite via Prisma).
+// ClientChase database schema (PostgreSQL on Neon, via Prisma).
 // Money is stored as BigInt minor units (kobo / cents). Never floats.
 // Date-only business dates (issue/due/expiry) are stored as "YYYY-MM-DD" strings
 // so that comparisons against "today in the user's time zone" are exact.
@@ -8,7 +8,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

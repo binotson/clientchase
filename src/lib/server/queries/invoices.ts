@@ -45,7 +45,7 @@ export async function listInvoices(user: SessionUser, opts: { q?: string; status
   const { today } = dayContext(user);
   const where: Prisma.InvoiceWhereInput = { userId: user.id };
   if (opts.q) {
-    where.OR = [{ number: { contains: opts.q } }, { title: { contains: opts.q } }, { client: { name: { contains: opts.q } } }, { client: { company: { contains: opts.q } } }];
+    where.OR = [{ number: { contains: opts.q, mode: "insensitive" } }, { title: { contains: opts.q, mode: "insensitive" } }, { client: { name: { contains: opts.q, mode: "insensitive" } } }, { client: { company: { contains: opts.q, mode: "insensitive" } } }];
   }
   if (opts.status === "UNPAID") Object.assign(where, { status: "SENT", balanceMinor: { gt: 0 } });
   else if (opts.status && (INVOICE_STATUSES as readonly string[]).includes(opts.status)) {

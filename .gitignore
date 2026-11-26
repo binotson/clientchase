@@ -11,7 +11,7 @@ next-env.d.ts
 .env.local
 .env.*.local
 .env.test
-# SQLite databases & backups (persistent data lives outside git)
+# Local database files & backups (never commit data)
 prisma/*.db
 prisma/*.db-journal
 data/

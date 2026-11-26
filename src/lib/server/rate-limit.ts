@@ -2,7 +2,7 @@ import "server-only";
 
 /**
  * Small fixed-window in-memory rate limiter. Suitable for a single-instance deployment
- * (which SQLite implies). Swap for Redis if you ever scale horizontally.
+ * Swap for a shared store (e.g. Redis) if you run several instances.
  */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 

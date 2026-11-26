@@ -1,4 +1,4 @@
-# Single-instance deployment with a persistent named volume for the SQLite database.
+# Runs the app container; data is stored in PostgreSQL (Neon) via DATABASE_URL.
 #   docker compose up -d --build
 services:
   app:
@@ -14,13 +14,8 @@ services:
     ports:
       - "3000:3000"
     environment:
-      DATABASE_URL: file:/data/clientchase.db
+      DATABASE_URL: ${DATABASE_URL}
       APP_URL: ${APP_URL}
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
       FIREBASE_CLIENT_EMAIL: ${FIREBASE_CLIENT_EMAIL}
       FIREBASE_PRIVATE_KEY: ${FIREBASE_PRIVATE_KEY}
-    volumes:
-      - clientchase-data:/data
-
-volumes:
-  clientchase-data:

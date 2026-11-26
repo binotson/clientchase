@@ -45,7 +45,7 @@ ClientChase is a lightweight client and payment management app for freelancers, 
 
 - **Next.js 16** (App Router, Server Components, Server Actions, Route Handlers), **React 19**, **TypeScript** (strict)
 - **Tailwind CSS v4** + **shadcn/ui**-style components (Radix primitives) + **Lucide** icons
-- **Prisma 6** ORM with **SQLite** (local file, migrations, indexes)
+- **Prisma 6** ORM with **PostgreSQL** hosted on **Neon** (migrations, indexes)
 - **Firebase Authentication**, used for identity only, with the **Firebase Admin SDK** verifying sessions on the server
 - **Zod** validation, **Recharts** charts, **pdf-lib** PDFs, **sonner** toasts, **next-themes**
 - **Vitest** unit tests and **Playwright** end-to-end tests against the Firebase Auth Emulator
@@ -74,7 +74,7 @@ Every page / server action / route handler:
    → Prisma queries ALWAYS scoped by that user's id
 ```
 
-- **Firebase is used only for authentication.** All business data lives in SQLite.
+- **Firebase is used only for authentication.** All business data lives in PostgreSQL (Neon).
 - The browser never sends a user ID. Identity always comes from the verified session cookie.
 - `src/proxy.ts` (Next 16 middleware) only does an *optimistic* redirect for visitors with no cookie. The real checks happen server-side in `requireUser()` / `requireUserForAction()` / `getCurrentUser()`.
 
@@ -127,7 +127,7 @@ Requirements: **Node.js 20.9+** (22 LTS recommended) and npm.
 git clone <your-repo> clientchase && cd clientchase
 npm install                 # also runs `prisma generate`
 cp .env.example .env        # then fill in the Firebase values (see below)
-npx prisma migrate deploy   # creates prisma/dev.db
+npx prisma migrate deploy   # creates the tables in your PostgreSQL database
 npm run dev                 # http://localhost:3000
 ```
 
@@ -140,7 +140,7 @@ See `.env.example` for the full list.
 
 | Variable | Where | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | server | SQLite file, e.g. `file:./dev.db` (relative to `prisma/`) or `file:/data/clientchase.db` |
+| `DATABASE_URL` | **server secret** | PostgreSQL connection string (Neon → Connect → Prisma), with `sslmode=require` |
 | `APP_URL` | server | Public origin, used for the same-origin check on the session endpoint |
 | `NEXT_PUBLIC_FIREBASE_API_KEY` | browser | Firebase web config (public by design) |
 | `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | browser | e.g. `your-project.firebaseapp.com` |
@@ -184,6 +184,12 @@ FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
 
 ## Database setup
 
+ClientChase uses PostgreSQL. [Neon](https://neon.tech) works well (its free tier is enough to start):
+
+1. Create a Neon project, then open **Connect** and copy the connection string (Prisma format, `sslmode=require`).
+2. Put it in `.env` as `DATABASE_URL`.
+3. Apply the migrations:
+
 ```bash
 npx prisma migrate deploy            # apply migrations (production and CI)
 npm run db:migrate -- --name <name>  # create a new migration after editing schema.prisma (dev)
@@ -203,17 +209,18 @@ New accounts always start empty. The seed script never runs automatically and re
 | `npm test` | Vitest unit tests |
 | `npm run build:e2e` then `npm run test:e2e` | End-to-end tests (see below) |
 | `npm run build` / `npm start` | Production build / server |
-| `npm run db:backup` | Online SQLite backup |
+| `npm run db:backup` | `pg_dump` backup of the database |
 
 ## Testing
 
 **Unit tests** (`tests/unit`) cover money parsing and formatting, time-zone and date logic, invoice status derivation, invoice numbering, template rendering, CSV escaping (including formula injection), report ranges, redirect safety, upload type detection and validation schemas.
 
-**End-to-end tests** (`tests/e2e`) drive the real production build in Chrome against the Auth emulator and a throwaway database (`prisma/e2e.db`). They cover registration, onboarding, login, logout, wrong passwords, password reset via the emulator's email outbox, forged cookies and tokens, client, proposal and invoice CRUD, partial payments, overdue detection, overpayment rejection, duplicate invoice numbers, PDF and CSV downloads, follow-up create/complete/snooze, template preview and clipboard copy, dashboard and report figures, settings, **cross-account data isolation** (URL access, API access and forged form submissions), and mobile layout overflow on every main page.
+**End-to-end tests** (`tests/e2e`) drive the real production build in Chrome against the Auth emulator and a **separate** PostgreSQL test database (`E2E_DATABASE_URL`, e.g. a Neon branch). The build refuses to run if that is the same database as `DATABASE_URL` in `.env`. They cover registration, onboarding, login, logout, wrong passwords, password reset via the emulator's email outbox, forged cookies and tokens, client, proposal and invoice CRUD, partial payments, overdue detection, overpayment rejection, duplicate invoice numbers, PDF and CSV downloads, follow-up create/complete/snooze, template preview and clipboard copy, dashboard and report figures, settings, **cross-account data isolation** (URL access, API access and forged form submissions), and mobile layout overflow on every main page.
 
 ```bash
 npm run emulators                 # terminal 1
-npm run build:e2e                 # deletes the throwaway prisma/e2e.db, migrates it, builds into .next-e2e
+set E2E_DATABASE_URL=postgresql://...test-branch...   # cmd; PowerShell: $env:E2E_DATABASE_URL="..."
+npm run build:e2e                 # checks the test DB, migrates it, builds into .next-e2e
 npm run test:e2e                  # starts the e2e server on :3100 and runs Playwright
 ```
 
@@ -230,44 +237,34 @@ npm start            # PORT=3000 by default
 
 ## Deployment guide
 
-> **SQLite needs a persistent, writable disk.** Do **not** deploy to serverless or ephemeral filesystems (Vercel functions, Netlify functions, Cloud Run without a volume, and so on). The database would be lost on every deploy or cold start, and concurrent instances would each get their own copy. ClientChase is designed to run as **one long-running Node process with one persistent volume**.
+The app server is stateless: all data lives in PostgreSQL (Neon), so you can deploy it anywhere that runs a Node.js server.
 
-Compatible low-cost options:
-
-1. **Any VPS (Hetzner, DigitalOcean, Lightsail, and others) with Docker.** This is the recommended option.
+1. **Docker on any VPS** (Hetzner, DigitalOcean, Lightsail, and others):
    ```bash
-   cp .env.example .env    # fill in production values; DATABASE_URL is set by compose
+   cp .env.example .env    # fill in production values, including DATABASE_URL
    docker compose up -d --build
    ```
-   `docker-compose.yml` mounts the named volume `clientchase-data` at `/data`. The database file `/data/clientchase.db` survives container restarts, rebuilds and upgrades. Migrations run automatically on start (`prisma migrate deploy`). Put a reverse proxy (Caddy, Nginx or Traefik) in front for HTTPS.
-2. **Fly.io / Railway / Render** with a **persistent volume** mounted at `/data` and `DATABASE_URL=file:/data/clientchase.db`. Keep the app scaled to **one instance**.
-3. **Bare metal / systemd**: `npm ci && npx prisma migrate deploy && npm run build`, then run `npm start` under systemd or pm2 with `DATABASE_URL` pointing at a file on a durable disk (for example `/var/lib/clientchase/clientchase.db`).
+   Migrations run automatically on start (`prisma migrate deploy`). Put a reverse proxy (Caddy, Nginx or Traefik) in front for HTTPS.
+2. **Render / Railway / Fly.io**: set the environment variables, use `npm ci && npx prisma migrate deploy && npm run build` as the build step and `npm start` as the start command.
+3. **Vercel**: works too, since the database is external. Set the variables in the project settings and add `npx prisma migrate deploy` to the build command.
 
 Checklist:
 
 - [ ] Real Firebase web and admin credentials set. `FIREBASE_AUTH_EMULATOR_HOST` **not** set (the app refuses to start with it in production).
 - [ ] `APP_URL` set to your HTTPS origin, and the domain added to Firebase authorized domains.
-- [ ] `DATABASE_URL` points to a persistent volume.
-- [ ] Backups scheduled (below).
-- [ ] Single instance. The in-memory rate limiter and SQLite both assume one process.
+- [ ] `DATABASE_URL` points to your production Neon database.
+- [ ] Backups planned (below).
+- [ ] If you run more than one instance, note that the sign-in rate limiter is in memory (per instance).
 
 ## Backups
 
-`npm run db:backup` uses SQLite's `VACUUM INTO` to write a consistent copy while the app is running:
+Neon keeps point-in-time history: you can restore or branch from an earlier moment in the Neon console. For your own copies, `npm run db:backup` runs `pg_dump` (install the PostgreSQL client tools first):
 
 ```bash
-BACKUP_DIR=/data/backups BACKUP_KEEP=14 npm run db:backup
+BACKUP_DIR=./backups BACKUP_KEEP=14 npm run db:backup
 ```
 
-Example daily cron on the Docker host:
-
-```cron
-0 3 * * * docker compose -f /srv/clientchase/docker-compose.yml exec -T app sh -c 'BACKUP_DIR=/data/backups BACKUP_KEEP=14 npx tsx scripts/backup-db.ts'
-```
-
-Copy the backups off the server as well (for example with `rclone` to object storage). To restore, stop the app, replace `clientchase.db` with a backup file, and start the app again.
-
-> `tsx` is a dev dependency. In the slim production image, use `sqlite3 /data/clientchase.db "VACUUM INTO '/data/backups/manual.db'"` (sqlite3 is installed in the image) or install `tsx`.
+Restore a dump with `pg_restore --clean --no-owner -d "<connection string>" backups/clientchase-<timestamp>.dump`. Keep backups somewhere other than your laptop as well.
 
 ## Security notes
 
@@ -286,6 +283,6 @@ Copy the backups off the server as well (for example with `rclone` to object sto
 
 - **No automatic notifications.** Reminders are in-app only: the dashboard, the Follow-ups page and the notification bell. No emails or WhatsApp messages are sent, and no background scheduler runs. Follow-ups store UTC instants and categories, so an email worker (for example a cron job calling a route that queries due follow-ups) can be added later.
 - **Currencies:** NGN and USD only. There is no currency conversion: multi-currency totals are shown side by side.
-- **Single instance** only (SQLite plus the in-memory rate limiter).
+- **Rate limiting** is in memory, so limits apply per server instance.
 - **PDFs** use the standard Helvetica font, so the Naira sign is printed as `NGN`.
 - **No payment gateway** integration, by design for v1.

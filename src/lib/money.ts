@@ -1,6 +1,6 @@
 /**
  * Money helpers. All amounts are integer minor units (kobo for NGN, cents for USD).
- * Stored in SQLite as BigInt; converted to JS number (exact up to 2^53) at the data boundary.
+ * Stored in PostgreSQL as BIGINT; converted to JS number (exact up to 2^53) at the data boundary.
  */
 
 export const CURRENCIES = ["NGN", "USD"] as const;

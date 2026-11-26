@@ -2,7 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from "@pla
 import { fieldLabel, clearEmulatorAccounts, completeOnboarding, EMULATOR, expectNoHorizontalOverflow, fill, PROJECT, signIn, signUp, uniqueEmail } from "./helpers";
 
 /**
- * Full user journey against the real app (Auth emulator + SQLite).
+ * Full user journey against the real app (Auth emulator + PostgreSQL test database).
  * Tests share state and run in order.
  */
 test.describe.configure({ mode: "serial" });

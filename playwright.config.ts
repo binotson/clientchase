@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * End-to-end tests run the real app against the Firebase Auth Emulator and a throwaway SQLite DB.
+ * End-to-end tests run the real app against the Firebase Auth Emulator and a separate test PostgreSQL database (E2E_DATABASE_URL).
  * See README → Testing. Prerequisites:
  *   1. npm run emulators            (Auth emulator on 127.0.0.1:9099)
  *   2. npm run build:e2e && npm run start:e2e   (or let `webServer` below start it)

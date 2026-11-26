@@ -17,8 +17,8 @@
     "db:backup": "tsx scripts/backup-db.ts",
     "emulators": "firebase emulators:start --only auth --project demo-clientchase",
     "postinstall": "prisma generate",
-    "build:e2e": "node scripts/with-env.mjs .env.e2e \"node scripts/reset-e2e-db.mjs && prisma migrate deploy && next build\"",
-    "start:e2e": "node scripts/with-env.mjs .env.e2e \"next start -p 3100\""
+    "build:e2e": "node scripts/with-env.mjs .env.e2e \"node scripts/check-e2e-db.mjs && prisma migrate deploy && next build\"",
+    "start:e2e": "node scripts/with-env.mjs .env.e2e \"node scripts/check-e2e-db.mjs && next start -p 3100\""
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

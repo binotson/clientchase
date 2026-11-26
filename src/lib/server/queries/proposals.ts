@@ -16,7 +16,7 @@ const SORTS = {
 
 export async function listProposals(user: SessionUser, opts: { q?: string; status?: string; sort?: string; page?: number; clientId?: string }) {
   const where: Prisma.ProposalWhereInput = { userId: user.id };
-  if (opts.q) where.OR = [{ title: { contains: opts.q } }, { client: { name: { contains: opts.q } } }, { client: { company: { contains: opts.q } } }];
+  if (opts.q) where.OR = [{ title: { contains: opts.q, mode: "insensitive" } }, { client: { name: { contains: opts.q, mode: "insensitive" } } }, { client: { company: { contains: opts.q, mode: "insensitive" } } }];
   if (opts.status === "OPEN") where.status = { in: OPEN_PROPOSAL_STATUSES };
   else if (opts.status && (PROPOSAL_STATUSES as readonly string[]).includes(opts.status)) where.status = opts.status;
   if (opts.clientId) where.clientId = opts.clientId;

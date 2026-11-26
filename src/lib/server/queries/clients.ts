@@ -18,7 +18,7 @@ export type ClientSort = keyof typeof CLIENT_SORTS;
 export async function listClients(user: SessionUser, opts: { q?: string; status?: string; sort?: string; page?: number }) {
   const where: Prisma.ClientWhereInput = { userId: user.id };
   if (opts.q) {
-    where.OR = [{ name: { contains: opts.q } }, { company: { contains: opts.q } }, { email: { contains: opts.q } }, { phone: { contains: opts.q } }];
+    where.OR = [{ name: { contains: opts.q, mode: "insensitive" } }, { company: { contains: opts.q, mode: "insensitive" } }, { email: { contains: opts.q, mode: "insensitive" } }, { phone: { contains: opts.q, mode: "insensitive" } }];
   }
   if (opts.status && (CLIENT_STATUSES as readonly string[]).includes(opts.status)) where.status = opts.status;
   else where.status = { not: "ARCHIVED" };
