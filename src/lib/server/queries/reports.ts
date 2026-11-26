@@ -5,36 +5,32 @@ import { addTo, type CurrencyTotals } from "@/lib/money";
 import { monthsBetween } from "@/lib/report-range";
 import { zonedWallTimeToUtc, addDaysIso } from "@/lib/dates";
 import { dayContext, n } from "./common";
+import { getUserAggregates } from "./aggregates";
 
 export async function getReport(user: SessionUser, range: { from: string; to: string }, chartCurrency: string) {
-  const { today } = dayContext(user);
   const uid = user.id;
   const { from, to } = range;
   const tz = user.settings.timeZone;
   const fromInstant = zonedWallTimeToUtc(from, "00:00", tz);
   const toInstant = zonedWallTimeToUtc(addDaysIso(to, 1), "00:00", tz);
 
-  const [payments, invoicesIssued, outstandingG, overdueG, proposals, totalClients, newClients] = await Promise.all([
+  const [payments, invoicesIssued, agg, proposals, newClients] = await Promise.all([
     prisma.payment.findMany({ where: { userId: uid, paidOn: { gte: from, lte: to } }, select: { paidOn: true, amountMinor: true, currency: true, method: true } }),
     prisma.invoice.findMany({
       where: { userId: uid, status: "SENT", issueDate: { gte: from, lte: to } },
       select: { issueDate: true, amountMinor: true, currency: true },
     }),
-    prisma.invoice.groupBy({ by: ["currency"], where: { userId: uid, status: "SENT", balanceMinor: { gt: 0 } }, _sum: { balanceMinor: true } }),
-    prisma.invoice.groupBy({ by: ["currency"], where: { userId: uid, status: "SENT", balanceMinor: { gt: 0 }, dueDate: { lt: today } }, _sum: { balanceMinor: true } }),
+    getUserAggregates(uid, dayContext(user)),
     prisma.proposal.groupBy({ by: ["status"], where: { userId: uid, createdAt: { gte: fromInstant, lt: toInstant } }, _count: { _all: true } }),
-    prisma.client.count({ where: { userId: uid, status: { not: "ARCHIVED" } } }),
     prisma.client.count({ where: { userId: uid, createdAt: { gte: fromInstant, lt: toInstant } } }),
   ]);
 
   const received: CurrencyTotals = {};
   const invoiced: CurrencyTotals = {};
-  const outstanding: CurrencyTotals = {};
-  const overdue: CurrencyTotals = {};
+  const { outstanding, overdue } = agg.invoices;
+  const totalClients = agg.clients.total;
   for (const p of payments) addTo(received, p.currency, n(p.amountMinor));
   for (const i of invoicesIssued) addTo(invoiced, i.currency, n(i.amountMinor));
-  for (const g of outstandingG) addTo(outstanding, g.currency, n(g._sum.balanceMinor));
-  for (const g of overdueG) addTo(overdue, g.currency, n(g._sum.balanceMinor));
 
   const count = (s: string) => proposals.find((p) => p.status === s)?._count._all ?? 0;
   const accepted = count("ACCEPTED");

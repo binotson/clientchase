@@ -1,12 +1,13 @@
 import "server-only";
+import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/server/db";
 import type { SessionUser } from "@/lib/server/auth";
 import { INVOICE_STATUSES, PAGE_SIZE, type InvoiceStatus } from "@/lib/constants";
 import { deriveInvoiceStatus, invoiceStatusWhere } from "@/lib/invoice-status";
-import { addTo, type CurrencyTotals } from "@/lib/money";
 import { formatInvoiceNumber } from "@/lib/invoice-number";
 import { dayContext, n } from "./common";
+import { getUserAggregates } from "./aggregates";
 
 const SORTS = {
   newest: [{ issueDate: "desc" }, { createdAt: "desc" }],
@@ -69,26 +70,20 @@ export async function listInvoices(user: SessionUser, opts: { q?: string; status
 
 /** Outstanding / overdue / paid totals per currency (excludes drafts and cancelled). */
 export async function invoiceSummary(user: SessionUser) {
-  const { today } = dayContext(user);
-  const [outstandingG, overdueG, paidG, overdueCount, outstandingCount] = await Promise.all([
-    prisma.invoice.groupBy({ by: ["currency"], where: { userId: user.id, status: "SENT", balanceMinor: { gt: 0 } }, _sum: { balanceMinor: true } }),
-    prisma.invoice.groupBy({
-      by: ["currency"],
-      where: { userId: user.id, status: "SENT", balanceMinor: { gt: 0 }, dueDate: { lt: today } },
-      _sum: { balanceMinor: true },
-    }),
-    prisma.payment.groupBy({ by: ["currency"], where: { userId: user.id }, _sum: { amountMinor: true } }),
-    prisma.invoice.count({ where: { userId: user.id, status: "SENT", balanceMinor: { gt: 0 }, dueDate: { lt: today } } }),
-    prisma.invoice.count({ where: { userId: user.id, status: "SENT", balanceMinor: { gt: 0 } } }),
-  ]);
-  const outstanding: CurrencyTotals = {};
-  const overdue: CurrencyTotals = {};
-  const paid: CurrencyTotals = {};
-  for (const g of outstandingG) addTo(outstanding, g.currency, n(g._sum.balanceMinor));
-  for (const g of overdueG) addTo(overdue, g.currency, n(g._sum.balanceMinor));
-  for (const g of paidG) addTo(paid, g.currency, n(g._sum.amountMinor));
-  return { outstanding, overdue, paid, overdueCount, outstandingCount };
+  const agg = await getUserAggregates(user.id, dayContext(user));
+  const { outstanding, overdue, overdueCount, outstandingCount } = agg.invoices;
+  return { outstanding, overdue, paid: agg.paid, overdueCount, outstandingCount };
 }
+
+/** The 5 most overdue invoices. Cached per request: the Overview page and the notifications bell share it. */
+export const overdueInvoices = cache((userId: string, today: string) =>
+  prisma.invoice.findMany({
+    where: { userId, status: "SENT", balanceMinor: { gt: 0 }, dueDate: { lt: today } },
+    orderBy: { dueDate: "asc" },
+    take: 5,
+    include: { client: { select: { id: true, name: true } } },
+  }),
+);
 
 export async function getInvoice(user: SessionUser, id: string) {
   const { today } = dayContext(user);

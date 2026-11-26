@@ -24,8 +24,36 @@ export type SessionUser = {
 };
 
 /**
+ * Revocation / disabled-account status per Firebase uid, re-fetched from Firebase at most
+ * once per REVOCATION_TTL_MS. Checking it on every request costs a ~0.5 s round trip to Google.
+ */
+const REVOCATION_TTL_MS = 60_000;
+type RevocationState = { validAfterSec: number; disabled: boolean; checkedAt: number };
+const revocationCache = new Map<string, RevocationState>();
+
+async function revocationState(uid: string): Promise<RevocationState> {
+  const hit = revocationCache.get(uid);
+  if (hit && Date.now() - hit.checkedAt < REVOCATION_TTL_MS) return hit;
+  const record = await adminAuth().getUser(uid);
+  const state: RevocationState = {
+    validAfterSec: record.tokensValidAfterTime ? Math.floor(new Date(record.tokensValidAfterTime).getTime() / 1000) : 0,
+    disabled: record.disabled,
+    checkedAt: Date.now(),
+  };
+  if (revocationCache.size > 5000) revocationCache.clear();
+  revocationCache.set(uid, state);
+  return state;
+}
+
+/** Forget the cached revocation state, e.g. right after revoking a user's sessions. */
+export function forgetRevocationState(uid: string) {
+  revocationCache.delete(uid);
+}
+
+/**
  * Resolve the signed-in user from the httpOnly Firebase session cookie.
- * The cookie is verified with the Firebase Admin SDK (signature, expiry and revocation),
+ * The cookie's signature and expiry are verified locally with the Firebase Admin SDK, and
+ * revocation / disabled status is checked against Firebase (cached for up to a minute),
  * so the identity is never taken from anything the browser claims.
  */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
@@ -34,14 +62,30 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   if (!sessionCookie) return null;
 
   let uid: string;
+  let authTime: number;
   try {
-    const decoded = await adminAuth().verifySessionCookie(sessionCookie, true);
+    const decoded = await adminAuth().verifySessionCookie(sessionCookie, false);
     uid = decoded.uid;
+    authTime = decoded.auth_time;
   } catch {
     return null;
   }
 
-  const user = await prisma.user.findUnique({ where: { firebaseUid: uid }, include: { settings: true } });
+  // The revocation check and the database lookup are independent, so run them together.
+  const [revocation, user] = await Promise.all([
+    revocationState(uid).catch(() => null),
+    prisma.user.findUnique({
+      where: { firebaseUid: uid },
+      select: {
+        id: true,
+        firebaseUid: true,
+        email: true,
+        // Only the fields the app shell needs – never the logo bytes.
+        settings: { select: { fullName: true, businessName: true, currency: true, timeZone: true, dateFormat: true, theme: true, onboardedAt: true } },
+      },
+    }),
+  ]);
+  if (!revocation || revocation.disabled || authTime < revocation.validAfterSec) return null;
   if (!user) return null;
   const s = user.settings;
   return {

@@ -2,6 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/server/db";
 import type { SessionUser } from "@/lib/server/auth";
 import { dayContext } from "./common";
+import { getUserAggregates } from "./aggregates";
+import { overdueInvoices as overdueInvoicesQuery } from "./invoices";
 
 export type NotificationItem = {
   id: string;
@@ -17,23 +19,21 @@ export type NotificationItem = {
  * (No background scheduler or emails are involved.)
  */
 export async function getNotifications(user: SessionUser): Promise<{ count: number; items: NotificationItem[] }> {
-  const { today, startOfTomorrow, startOfToday } = dayContext(user);
-  const [followUps, overdueInvoices, overdueInvoiceCount, followUpCount] = await Promise.all([
+  const ctx = dayContext(user);
+  const { today, startOfTomorrow, startOfToday } = ctx;
+  // The totals and the overdue-invoice list are shared (per request) with the page being rendered.
+  const [followUps, overdueInvoices, agg] = await Promise.all([
     prisma.followUp.findMany({
       where: { userId: user.id, status: { not: "COMPLETED" }, dueAt: { lt: startOfTomorrow } },
       orderBy: { dueAt: "asc" },
       take: 8,
       select: { id: true, title: true, dueAt: true, client: { select: { name: true } } },
     }),
-    prisma.invoice.findMany({
-      where: { userId: user.id, status: "SENT", balanceMinor: { gt: 0 }, dueDate: { lt: today } },
-      orderBy: { dueDate: "asc" },
-      take: 5,
-      select: { id: true, number: true, dueDate: true, client: { select: { name: true } } },
-    }),
-    prisma.invoice.count({ where: { userId: user.id, status: "SENT", balanceMinor: { gt: 0 }, dueDate: { lt: today } } }),
-    prisma.followUp.count({ where: { userId: user.id, status: { not: "COMPLETED" }, dueAt: { lt: startOfTomorrow } } }),
+    overdueInvoicesQuery(user.id, today),
+    getUserAggregates(user.id, ctx),
   ]);
+  const followUpCount = agg.followUps.overdue + agg.followUps.today;
+  const overdueInvoiceCount = agg.invoices.overdueCount;
 
   const items: NotificationItem[] = [
     ...followUps.map((f) => ({

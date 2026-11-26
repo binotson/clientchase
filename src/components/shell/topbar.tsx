@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Logo } from "@/components/brand/logo";
-import { signOutEverywhere } from "@/lib/client/firebase";
 import { saveThemePreference } from "@/lib/server/actions/settings";
 import type { NotificationItem } from "@/lib/server/queries/notifications";
 import { NavLinks } from "./nav";
@@ -41,6 +40,8 @@ export function Topbar({
 
   async function logout() {
     setSigningOut(true);
+    // Load the Firebase SDK only when signing out, so it is not part of every page's JavaScript.
+    const { signOutEverywhere } = await import("@/lib/client/firebase");
     await signOutEverywhere(false);
     router.replace("/login");
     router.refresh();

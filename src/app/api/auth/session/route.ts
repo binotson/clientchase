@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { adminAuth } from "@/lib/server/firebase-admin";
-import { SESSION_COOKIE, SESSION_MAX_AGE_MS } from "@/lib/server/auth";
+import { SESSION_COOKIE, SESSION_MAX_AGE_MS, forgetRevocationState } from "@/lib/server/auth";
 import { upsertUserFromFirebase } from "@/lib/server/users";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { isSameOrigin } from "@/lib/server/request";
@@ -68,6 +68,7 @@ export async function DELETE(req: Request) {
     try {
       const decoded = await adminAuth().verifySessionCookie(decodeURIComponent(cookie));
       await adminAuth().revokeRefreshTokens(decoded.sub);
+      forgetRevocationState(decoded.sub);
     } catch {
       // cookie already invalid – nothing to revoke
     }
